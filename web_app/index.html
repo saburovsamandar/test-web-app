@@ -2,50 +2,143 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>Safe Quiz</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
-        body { font-family: sans-serif; padding: 20px; user-select: none; background: #f4f4f9; }
-        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-        .btn { display: block; width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #e74c3c; border-radius: 8px; color: #e74c3c; font-weight: bold; cursor: pointer; background: white; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; margin: 0; padding: 15px; user-select: none; -webkit-user-select: none; }
+        .card { background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; max-width: 500px; margin: auto; }
+        .opt { display: block; width: 100%; padding: 15px; margin: 10px 0; border: 1px solid #ddd; border-radius: 12px; background: white; text-align: left; font-size: 16px; cursor: pointer; transition: 0.2s; }
+        .active { background: #0088cc; color: white; border-color: #006699; }
+        #timer { font-weight: bold; color: #e74c3c; font-size: 26px; margin-bottom: 20px; display: block; }
+        .btn-nav { padding: 15px 30px; border-radius: 12px; border: none; font-size: 18px; cursor: pointer; }
+        .blocked-container { border: 2px solid red; padding: 30px; border-radius: 20px; background: #fff; }
     </style>
 </head>
-<body oncontextmenu="return false;">
-    <div class="card">
-        <h3 id="q-text">Savollar yuklanmoqda...</h3>
-        <div id="options"></div>
-    </div>
-    <script>
-        const tg = window.Telegram.WebApp;
-        tg.expand();
-        const userId = tg.initDataUnsafe.user.id;
+<body>
+    <div id="root"><h3>Yuklanmoqda...</h3></div>
 
-        function triggerCheat(reason) {
-            // navigator.sendBeacon ma'lumotni yopilish vaqtida kafolatlangan holda yuboradi
-            navigator.sendBeacon('/api/cheat', JSON.stringify({ user_id: userId, reason: reason }));
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+        // Oynani yopish tugmasini o'chirib qo'yish (iloji boricha)
+        tg.enableClosingConfirmation();
+
+        let questions = [], current = 0, answers = {}, timeLeft = 0, active = true;
+        let userId = tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : null;
+
+        async function init() {
+            if (!userId) {
+                document.getElementById('root').innerHTML = "<h3>Xatolik: Telegram orqali kiring!</h3>";
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/questions?uid=${userId}`);
+                if (res.status === 403) {
+                    showBlockedScreen();
+                    return;
+                }
+                const data = await res.json();
+                questions = data.questions;
+                timeLeft = data.duration * 60;
+                startTimer();
+                render();
+            } catch (err) {
+                document.getElementById('root').innerHTML = "<h3>Server bilan bog'lanishda xato!</h3>";
+            }
+        }
+
+        function showBlockedScreen() {
+            active = false;
+            document.body.innerHTML = `
+                <div class="card blocked-container">
+                    <h1 style="color:red;">🚫 TESTDAN CHETLATILDINGIZ!</h1>
+                    <p style="font-size:18px; color: #333;">Siz qoidalarni buzganingiz (ilovadan chiqqaningiz yoki boshqa chatga o'tganingiz) sababli testdan chetlatildingiz.</p>
+                    <button onclick="tg.close()" style="background:#0088cc; color:white; border:none; padding:10px 20px; border-radius:10px;">Yopish</button>
+                </div>`;
+        }
+
+        function startTimer() {
+            const timerInterval = setInterval(() => {
+                if(!active) { clearInterval(timerInterval); return; }
+                let m = Math.floor(timeLeft / 60), s = timeLeft % 60;
+                let timerEl = document.getElementById('timer');
+                if(timerEl) timerEl.innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
+
+                if(timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    submit();
+                }
+                timeLeft--;
+            }, 1000);
+        }
+
+        function render() {
+            if (questions.length === 0) return;
+            let q = questions[current];
+            document.getElementById('root').innerHTML = `
+                <div class="card">
+                    <span id="timer">--:--</span>
+                    <div style="font-size: 14px; color: #777; margin-bottom: 10px;">Savol ${current + 1} / ${questions.length}</div>
+                    <div style="font-weight:bold; font-size: 18px; margin-bottom:20px;">${q.text}</div>
+                    <div id="options"></div>
+                    <div style="display:flex; justify-content:space-between; margin-top:20px;">
+                        <button onclick="change(-1)" class="btn-nav" style="background:#ccc;">⬅️</button>
+                        <button id="nextBtn" onclick="change(1)" class="btn-nav" style="background:#0088cc; color:white;">
+                            ${current === questions.length - 1 ? '🏁 Tugatish' : 'Keyingisi ➡️'}
+                        </button>
+                    </div>
+                </div>`;
+
+            q.options.split(',').forEach(o => {
+                let v = o.trim();
+                let b = document.createElement('button');
+                b.className = `opt ${answers[current] == v ? 'active' : ''}`;
+                b.innerText = v;
+                b.onclick = () => { answers[current] = v; render(); };
+                document.getElementById('options').appendChild(b);
+            });
+        }
+
+        function change(d) {
+            if(d === 1 && current === questions.length - 1) {
+                if(confirm("Testni yakunlashni xohlaysizmi?")) submit();
+                return;
+            }
+            if (current + d >= 0 && current + d < questions.length) {
+                current += d; render();
+            }
+        }
+
+        async function submit() {
+            if (!active) return;
+            active = false;
+            document.getElementById('root').innerHTML = "<h3>Natija saqlanmoqda...</h3>";
+            await fetch('/api/finish', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ uid: userId, answers: answers })
+            });
             tg.close();
         }
 
+        // --- ENG MUHIM QISMI: CHELATISH LOGIKASI ---
         document.addEventListener("visibilitychange", () => {
-            if (document.hidden) triggerCheat("Minimize (Ilovadan chiqish)");
+            if (document.hidden && active) {
+                active = false;
+                // Navigator.sendBeacon ishlatish ishonchliroq, chunki u ilova yopilayotganda ham ma'lumot yuboradi
+                navigator.sendBeacon('/api/disqualify', JSON.stringify({uid: userId}));
+                showBlockedScreen();
+
+                // Botga xabar borishi uchun biroz kutib keyin butunlay yopish
+                setTimeout(() => {
+                    tg.close();
+                }, 3000);
+            }
         });
 
-        window.addEventListener("blur", () => triggerCheat("Panel tushirildi"));
-
-        async function load() {
-            const res = await fetch('/api/questions');
-            const data = await res.json();
-            if (data.length > 0) {
-                document.getElementById('q-text').innerText = data[0].text;
-                data[0].options.forEach(opt => {
-                    const b = document.createElement('button');
-                    b.className = 'btn'; b.innerText = opt.trim();
-                    b.onclick = () => { tg.sendData(opt); tg.close(); };
-                    document.getElementById('options').appendChild(b);
-                });
-            }
-        }
-        load();
+        // Ro'yxatdan o'tishni boshlash
+        init();
     </script>
 </body>
 </html>

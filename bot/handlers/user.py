@@ -1,4 +1,3 @@
-import os
 from aiogram import Router, types, F
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
@@ -8,47 +7,29 @@ from bot.database.models import async_session, User
 
 router = Router()
 
-
-class Registration(StatesGroup):
-    name = State()
-    phone = State()
-
-
-async def is_blocked(tg_id):
-    async with async_session() as session:
-        res = await session.execute(select(User).where(User.tg_id == tg_id))
-        user = res.scalar_one_or_none()
-        return user.is_blocked if user else False
-
+class Reg(StatesGroup): name = State(); phone = State()
 
 @router.message(CommandStart())
-async def cmd_start(message: types.Message, state: FSMContext):
-    if await is_blocked(message.from_user.id):
-        return await message.answer("❌ Siz bloklangansiz!")
+async def start(message: types.Message, state: FSMContext):
+    async with async_session() as s:
+        u = (await s.execute(select(User).where(User.tg_id == message.from_user.id))).scalar()
+        if u:
+            if u.is_finished: return await message.answer("🚫 **SIZ CHETLATILGANSIZ!**")
+            return await message.answer(f"Xush kelibsiz {u.full_name}. Testni kuting.")
+        await message.answer("Ism va familiyangizni kiriting:")
+        await state.set_state(Reg.name)
 
-    await message.answer("To'liq ism-familiyangizni kiriting:")
-    await state.set_state(Registration.name)
-
-
-@router.message(Registration.name)
+@router.message(Reg.name)
 async def get_name(message: types.Message, state: FSMContext):
-    await state.update_data(name=message.text)
-    kb = [[types.KeyboardButton(text="📱 Kontakt yuborish", request_contact=True)]]
-    await message.answer("Telefon raqamingizni yuboring:",
-                         reply_markup=types.ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True))
-    await state.set_state(Registration.phone)
+    await state.update_data(n=message.text)
+    kb = [[types.KeyboardButton(text="📱 Raqamni yuborish", request_contact=True)]]
+    await message.answer("Raqamingizni yuboring:", reply_markup=types.ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True))
+    await state.set_state(Reg.phone)
 
-
-@router.message(Registration.phone, F.contact)
+@router.message(Reg.phone, F.contact)
 async def get_phone(message: types.Message, state: FSMContext):
-    data = await state.get_data()
-    async with async_session() as session:
-        session.add(User(tg_id=message.from_user.id, full_name=data['name'], phone=message.contact.phone_number))
-        await session.commit()
-
-    markup = types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="📝 Testni boshlash", web_app=types.WebAppInfo(url=os.getenv("WEB_APP_URL")))]
-    ])
-    await message.answer("Ro'yxatdan o'tdingiz!", reply_markup=types.ReplyKeyboardRemove())
-    await message.answer("Testni boshlash:", reply_markup=markup)
-    await state.clear()
+    d = await state.get_data()
+    async with async_session() as s:
+        s.add(User(tg_id=message.from_user.id, full_name=d['n'], phone=message.contact.phone_number))
+        await s.commit()
+    await message.answer("✅ Ro'yxatdan o'tdingiz.", reply_markup=types.ReplyKeyboardRemove()); await state.clear()

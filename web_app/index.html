@@ -1,144 +1,370 @@
 <!DOCTYPE html>
-<html>
+<html lang="uz">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Xavfsiz Test Tizimi</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; margin: 0; padding: 15px; user-select: none; -webkit-user-select: none; }
-        .card { background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; max-width: 500px; margin: auto; }
-        .opt { display: block; width: 100%; padding: 15px; margin: 10px 0; border: 1px solid #ddd; border-radius: 12px; background: white; text-align: left; font-size: 16px; cursor: pointer; transition: 0.2s; }
-        .active { background: #0088cc; color: white; border-color: #006699; }
-        #timer { font-weight: bold; color: #e74c3c; font-size: 26px; margin-bottom: 20px; display: block; }
-        .btn-nav { padding: 15px 30px; border-radius: 12px; border: none; font-size: 18px; cursor: pointer; }
-        .blocked-container { border: 2px solid red; padding: 30px; border-radius: 20px; background: #fff; }
-    </style>
+
+<style>
+    /* Umumiy sahifa sozlamalari */
+    body {
+        font-family: 'Segoe UI', sans-serif;
+        background-color: #f0f2f5;
+        margin: 0; padding: 15px;
+        height: 100vh;
+        display: flex; align-items: center; justify-content: center;
+        overflow: hidden; /* Sahifa skroll bo'lib ketmasligi uchun */
+        user-select: none; /* Matnni sichqoncha bilan belgilashni taqiqlash */
+        -webkit-user-select: none; /* iPhone uchun nusxa olishni taqiqlash */
+    }
+
+    /* Test oynasining oq kartochkasi */
+    .card {
+        background: white; padding: 20px; border-radius: 20px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        width: 100%; max-width: 450px; height: 90vh;
+        display: flex; flex-direction: column;
+        position: relative; z-index: 5;
+    }
+
+    /* Tayyorlov vaqtidagi ekran (7 soniyalik) */
+    #overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: white; z-index: 1000;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+    }
+
+    /* Reading (Matn) qismi uchun stil */
+    .reading-section {
+        background: #f8f9fa; border: 1px solid #dee2e6;
+        border-radius: 12px; padding: 15px; margin-bottom: 15px;
+        max-height: 200px; /* Matn juda uzun bo'lsa ichida skroll chiqadi */
+        overflow-y: auto; font-size: 15px;
+        display: none; /* Faqat JS matn bor desa ko'rinadi */
+    }
+
+    /* Test variantlari tugmalari */
+    .opt-btn {
+        display: block; width: 100%; padding: 12px; margin: 8px 0;
+        border: 2px solid #eee; border-radius: 10px;
+        background: #fff; text-align: left; cursor: pointer;
+        transition: 0.2s;
+    }
+    /* Tanlangan variant rangi */
+    .opt-btn.active { background: #0088cc; color: white; border-color: #0077b5; }
+
+    /* Pastki navigatsiya tugmalari */
+    .nav-footer { margin-top: auto; display: flex; gap: 10px; }
+
+    /* Watermark: Skrinshotda user ID ko'rinishi uchun */
+    .watermark {
+        position: fixed; top: 50%; left: 50%;
+        transform: translate(-50%, -50%) rotate(-30deg);
+        font-size: 25px; color: rgba(0,0,0,0.03);
+        pointer-events: none; z-index: 1;
+    }
+</style>
 </head>
 <body>
-    <div id="root"><h3>Yuklanmoqda...</h3></div>
 
-    <script>
-        let tg = window.Telegram.WebApp;
-        tg.expand();
-        // Oynani yopish tugmasini o'chirib qo'yish (iloji boricha)
-        tg.enableClosingConfirmation();
+   <div class="watermark" id="watermark"></div>
 
-        let questions = [], current = 0, answers = {}, timeLeft = 0, active = true;
-        let userId = tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : null;
+<div id="overlay">
+    <h2 style="color: #0088cc;">Testga tayyorlaning...</h2>
+    <div id="countdown" style="font-size: 80px; font-weight: bold; color: #d9534f;">7</div>
+    <p style="text-align: center; padding: 20px; color: #666;">⚠️ Ekrandan chiqish va skrinshot taqiqlanadi!</p>
+</div>
 
-        async function init() {
-            if (!userId) {
-                document.getElementById('root').innerHTML = "<h3>Xatolik: Telegram orqali kiring!</h3>";
+<div class="card" id="main-ui">
+    <div id="timer-box" style="text-align: center; font-weight: bold; font-size: 22px; color: #d9534f;">00:00</div>
+
+    <div class="reading-section" id="reading-box">
+        <b style="color: #0088cc;">Matn:</b>
+        <div id="reading-content" style="margin-top: 5px; line-height: 1.4;"></div>
+    </div>
+
+    <div id="q-text" style="font-weight: bold; font-size: 18px; margin-top: 10px; margin-bottom: 15px;"></div>
+
+    <div id="options-container"></div>
+
+    <div class="nav-footer">
+        <button onclick="move(-1)" style="flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #ccc; background: #eee;">Orqaga</button>
+        <button id="next-btn" onclick="move(1)" style="flex: 1; padding: 12px; border-radius: 10px; background: #0088cc; color: white; border: none; font-weight: bold;">Keyingisi</button>
+    </div>
+</div>
+
+
+<script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+    tg.ready(); // WebApp tayyorligini bildirish (ochilishni tezlashtiradi)
+
+    let questions = [], current = 0, answers = {}, timeLeft = 0;
+    let isLive = true, securityReady = false;
+    let lastFrameTime = performance.now();
+
+    const uid = tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : "GUEST";
+
+    // Watermarkni DOM yuklanishi bilan bir marta chizish
+    document.addEventListener('DOMContentLoaded', () => {
+        const wm = document.getElementById('watermark');
+        if(wm) wm.innerText = (uid + " ").repeat(30);
+    });
+
+    // --- 1. SAVOLLARNI CHIZISH (OPTIMAL RENDER) ---
+    function render() {
+        if (!questions.length) return;
+        const q = questions[current];
+
+        const rb = document.getElementById('reading-box');
+        const rc = document.getElementById('reading-content');
+
+        // Matn mavjudligini tekshirish
+        if (q.reading_text && q.reading_text.trim() !== "") {
+            rb.style.display = "block";
+            rc.innerText = q.reading_text;
+        } else {
+            rb.style.display = "none";
+        }
+
+        document.getElementById('q-text').innerText = `${current + 1}. ${q.text}`;
+
+        // Variantlarni xavfsiz va tezkor generatsiya qilish
+        let options = [];
+        try {
+            options = typeof q.options === 'string' ? JSON.parse(q.options) : q.options;
+        } catch(e) { options = q.options || []; }
+
+        const optionsHtml = options.map(opt => {
+            const active = answers[current] === opt ? 'active' : '';
+            return `<button class="opt-btn ${active}" onclick="select('${opt.replace(/'/g, "\\'")}')">${opt}</button>`;
+        }).join('');
+
+        document.getElementById('options-container').innerHTML = optionsHtml;
+        document.getElementById('next-btn').innerText = (current === questions.length - 1) ? "🏁 Tugatish" : "Keyingisi";
+    }
+
+    // --- 2. JAVOBLAR VA NAVIGATSIYA ---
+    function select(val) {
+        answers[current] = val;
+        render();
+    }
+
+    function move(step) {
+        if (step === 1 && current === questions.length - 1) {
+            if(confirm("Testni yakunlaysizmi?")) finish();
+            return;
+        }
+        if (current + step >= 0 && current + step < questions.length) {
+            current += step;
+            render();
+        }
+    }
+
+    // --- 3. TAYMER VA SERVER BILAN ALOQA ---
+    function runTimer() {
+        const timerDisplay = document.getElementById('timer-box');
+        const interval = setInterval(() => {
+            if (!isLive || timeLeft <= 0) {
+                clearInterval(interval);
+                if (timeLeft <= 0 && isLive) finish();
                 return;
             }
+            let m = Math.floor(timeLeft / 60);
+            let s = timeLeft % 60;
+            timerDisplay.innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
+            timeLeft--;
+        }, 1000);
+    }
 
-            try {
-                const res = await fetch(`/api/questions?uid=${userId}`);
-                if (res.status === 403) {
-                    showBlockedScreen();
-                    return;
-                }
-                const data = await res.json();
-                questions = data.questions;
-                timeLeft = data.duration * 60;
-                startTimer();
-                render();
-            } catch (err) {
-                document.getElementById('root').innerHTML = "<h3>Server bilan bog'lanishda xato!</h3>";
-            }
-        }
+    function startHeartbeat() {
+        setInterval(() => {
+            if (!isLive) return;
+            fetch(`/api/check-status?uid=${uid}`).catch(() => {});
+        }, 5000);
+    }
 
-        function showBlockedScreen() {
-            active = false;
-            document.body.innerHTML = `
-                <div class="card blocked-container">
-                    <h1 style="color:red;">🚫 TESTDAN CHETLATILDINGIZ!</h1>
-                    <p style="font-size:18px; color: #333;">Siz qoidalarni buzganingiz (ilovadan chiqqaningiz yoki boshqa chatga o'tganingiz) sababli testdan chetlatildingiz.</p>
-                    <button onclick="tg.close()" style="background:#0088cc; color:white; border:none; padding:10px 20px; border-radius:10px;">Yopish</button>
-                </div>`;
-        }
-
-        function startTimer() {
-            const timerInterval = setInterval(() => {
-                if(!active) { clearInterval(timerInterval); return; }
-                let m = Math.floor(timeLeft / 60), s = timeLeft % 60;
-                let timerEl = document.getElementById('timer');
-                if(timerEl) timerEl.innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
-
-                if(timeLeft <= 0) {
-                    clearInterval(timerInterval);
-                    submit();
-                }
-                timeLeft--;
-            }, 1000);
-        }
-
-        function render() {
-            if (questions.length === 0) return;
-            let q = questions[current];
-            document.getElementById('root').innerHTML = `
-                <div class="card">
-                    <span id="timer">--:--</span>
-                    <div style="font-size: 14px; color: #777; margin-bottom: 10px;">Savol ${current + 1} / ${questions.length}</div>
-                    <div style="font-weight:bold; font-size: 18px; margin-bottom:20px;">${q.text}</div>
-                    <div id="options"></div>
-                    <div style="display:flex; justify-content:space-between; margin-top:20px;">
-                        <button onclick="change(-1)" class="btn-nav" style="background:#ccc;">⬅️</button>
-                        <button id="nextBtn" onclick="change(1)" class="btn-nav" style="background:#0088cc; color:white;">
-                            ${current === questions.length - 1 ? '🏁 Tugatish' : 'Keyingisi ➡️'}
-                        </button>
-                    </div>
-                </div>`;
-
-            q.options.split(',').forEach(o => {
-                let v = o.trim();
-                let b = document.createElement('button');
-                b.className = `opt ${answers[current] == v ? 'active' : ''}`;
-                b.innerText = v;
-                b.onclick = () => { answers[current] = v; render(); };
-                document.getElementById('options').appendChild(b);
-            });
-        }
-
-        function change(d) {
-            if(d === 1 && current === questions.length - 1) {
-                if(confirm("Testni yakunlashni xohlaysizmi?")) submit();
-                return;
-            }
-            if (current + d >= 0 && current + d < questions.length) {
-                current += d; render();
-            }
-        }
-
-        async function submit() {
-            if (!active) return;
-            active = false;
-            document.getElementById('root').innerHTML = "<h3>Natija saqlanmoqda...</h3>";
+    async function finish() {
+        if (!isLive) return;
+        isLive = false;
+        try {
             await fetch('/api/finish', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ uid: userId, answers: answers })
+                body: JSON.stringify({ uid, answers })
             });
+        } finally {
             tg.close();
         }
+    }
 
-        // --- ENG MUHIM QISMI: CHELATISH LOGIKASI ---
-        document.addEventListener("visibilitychange", () => {
-            if (document.hidden && active) {
-                active = false;
-                // Navigator.sendBeacon ishlatish ishonchliroq, chunki u ilova yopilayotganda ham ma'lumot yuboradi
-                navigator.sendBeacon('/api/disqualify', JSON.stringify({uid: userId}));
-                showBlockedScreen();
+    // --- 4. ASOSIY START (PARALLEL YUKLASH) ---
+    async function startApp() {
+        // Savollarni fonda yuklashni boshlaymiz (Vaqtni tejash)
+        const fetchPromise = fetch(`/api/questions?uid=${uid}`).then(r => r.json());
 
-                // Botga xabar borishi uchun biroz kutib keyin butunlay yopish
-                setTimeout(() => {
-                    tg.close();
-                }, 3000);
+        let count = 7;
+        const countdownEl = document.getElementById('countdown');
+
+        const timerInt = setInterval(async () => {
+            count--;
+            if(countdownEl) countdownEl.innerText = count;
+
+            if(count <= 0) {
+                clearInterval(timerInt);
+                try {
+                    const data = await fetchPromise;
+
+                    if (data.status === "blocked") {
+                        tg.showAlert("Siz chetlatilgansiz!");
+                        tg.close();
+                        return;
+                    }
+
+                    questions = data.questions || [];
+                    timeLeft = (data.duration || 15) * 60;
+
+                    document.getElementById('overlay').style.display = 'none';
+                    render();
+                    runTimer();
+                    startHeartbeat();
+
+                    // Xavfsizlik datchiklarini kechiktirib yoqish (8-qoida)
+                    setTimeout(() => {
+                        securityReady = true;
+                        requestAnimationFrame(checkSystemLag);
+                    }, 1500);
+
+                } catch (e) {
+                    tg.showAlert("Xato: Savollar yuklanmadi. Internetni tekshiring.");
+                }
             }
-        });
+        }, 1000);
+    }
 
-        // Ro'yxatdan o'tishni boshlash
-        init();
-    </script>
+    // --- 5. XAVFSIZLIK MARKAZI ---
+    function alertCheat(reason) {
+        if (!isLive || !securityReady) return;
+        isLive = false;
+        navigator.sendBeacon('/api/disqualify', JSON.stringify({uid, reason}));
+        tg.showAlert("⚠️ CHETLATILDINGIZ!\nSabab: " + reason, () => { tg.close(); });
+    }
+    function checkSystemLag(currentTime) {
+        if (!isLive || !securityReady) {
+            lastFrameTime = currentTime;
+            requestAnimationFrame(checkSystemLag);
+            return;
+        }
+
+        let delta = currentTime - lastFrameTime;
+
+        // 150ms - Skrinshot olinganda tizim kadrni muzlatadi.
+        // Bu eng sezgir va xatosiz ishlaydigan chegara.
+        if (delta > 150) {
+            alertCheat("Hardware skrinshot urinishi (Tizim muzlashi)");
+        }
+
+        lastFrameTime = currentTime;
+        requestAnimationFrame(checkSystemLag);
+    }
+
+
+    // ============================================================
+    // 8 TA XAVFSIZLIK QOIDASI UCHUN JOY (COMENTLAR)
+    // ============================================================
+
+    // 1-QOIDA: TUGMALARNI BOSIB SKRENSHOT QILSA BLOKLA (Fokus/Blur monitoring)
+    // [Kod shu yerga keladi]
+    // ============================================================
+    // 1-QOIDA: TUGMALARNI BOSIB SKRENSHOT QILSA BLOKLA (Ultra-High Security)
+    // ============================================================
+
+    // A. Tizim muzlashini va vaqt og'ishini tekshirish (Eng aniq usul)
+    function checkSystemLag(currentTime) {
+        if (!isLive || !securityReady) {
+            lastFrameTime = currentTime;
+            requestAnimationFrame(checkSystemLag);
+            return;
+        }
+
+        let delta = currentTime - lastFrameTime;
+
+        // 250ms - Skrinshot vaqtida tizim kamida 0.25 soniya pauza qiladi.
+        // Bu nafaqat protsessor, balki ekran kadrining yangilanishini ham tutadi.
+        if (delta > 250) {
+            alertCheat("Hardware skrinshot urinishi (Tizim to'xtashi)");
+        }
+
+        lastFrameTime = currentTime;
+        requestAnimationFrame(checkSystemLag);
+    }
+
+    // B. Fokus va Ko'rinish nazorati (Bir vaqtda ikki xil datchik)
+    // Agar onblur ishlamasa, visibilitychange uni ushlaydi.
+    const handleSecurityBreach = () => {
+        if (isLive && securityReady) {
+            alertCheat("Tizim paneli yoki tugmalar faollashdi");
+        }
+    };
+
+    window.addEventListener('blur', handleSecurityBreach);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            handleSecurityBreach();
+        }
+    });
+
+    // C. Oyna o'lchamini soniyalik tekshirish
+    // Ba'zi telefonlarda skrinshot olinayotganda ekran "miltillaydi" va o'lcham o'zgaradi.
+    window.onresize = () => {
+        if (isLive && securityReady) {
+            alertCheat("Ekran o'lchami o'zgardi (Skrinshot ehtimoli)");
+        }
+    };
+
+    // 2-QOIDA: 3 TA BORMOQ BILAN SKRENSHOT QILSA BLOKLA (Touch monitoring)
+    // [Kod shu yerga keladi]
+
+    // 3-QOIDA: WEB APP NI PASTKA SURIB BOSHQA CHATLARGA KIRSA BLOKLA (Blur/Focus loss)
+    // [Kod shu yerga keladi]
+
+    // 4-QOIDA: ORTADAGI NAVIGATORNI BOSIB WEB APPDAN CHIQSA BLOKLA (Visibility API)
+    // [Kod shu yerga keladi]
+
+    // 5-QOIDA: CHAP TARAFTAGI NAVIGATORNI BOSIB WEB APPDAN CHIQSA BLOKLA (History/Back)
+    // [Kod shu yerga keladi]
+
+    // 6-QOIDA: WEB APP NI QALQIB CHIQARSA BLOKLA (Window Resize/Layout)
+    // [Kod shu yerga keladi]
+
+    // 7-QOIDA: QALQIB CHIQARIB BOSHQA ILOVAGA KIRSA BLOKLA (Focus/Multi-window)
+    // [Kod shu yerga keladi]
+
+    // 8-QOIDA: TEST YECHAYOTGANGA HALAQIT BERMASLIK (securityReady orqali boshqariladi)
+
+    function checkSystemLag(currentTime) {
+        if (!isLive || !securityReady) {
+            lastFrameTime = currentTime;
+            requestAnimationFrame(checkSystemLag);
+            return;
+        }
+
+        // LAG MONITORING (Skrinshot vaqtidagi CPU yuklamasini o'lchash)
+        // [Kod shu yerga keladi]
+
+        lastFrameTime = currentTime;
+        requestAnimationFrame(checkSystemLag);
+    }
+
+    // NUSXA OLISH VA O'NG TUGMANI TAQIQLASH
+    document.oncontextmenu = (e) => e.preventDefault();
+    document.addEventListener('copy', (e) => e.preventDefault());
+
+    // START
+    startApp();
+</script>
+
 </body>
 </html>
